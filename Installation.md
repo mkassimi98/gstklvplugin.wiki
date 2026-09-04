@@ -1,299 +1,1681 @@
-<html><head></head><body><h1>Installation</h1><p>This page describes how to build, install, configure and verify <strong>gstklvplugin v1.0.2</strong>.</p><p>The project supports several workflows depending on whether you are:</p><ul><li><p>developing the plugin;</p></li><li><p>installing it from source;</p></li><li><p>installing a released Debian package;</p></li><li><p>building the C++ examples;</p></li><li><p>deploying on Raspberry Pi or another Debian-family ARM platform.</p></li></ul><p>The recommended build system for the plugin itself is <strong>Meson</strong>.</p><hr><h1>1. Requirements</h1><p>The current project baseline requires:</p>
-Component | Requirement
--- | --
-GStreamer | 1.20 or newer
-C compiler | C11 / GNU11 compatible
-Meson | Required for the canonical build and test workflow
-Ninja | Meson backend
-Python | Python 3
-Operating system | Linux recommended
-Metadata registry | stanag4609_tags.ini
+# Installation
 
-<p>They are not required simply to load the GStreamer plugin at runtime.</p><hr><h1>6. Clone the repository</h1><p>Clone the public repository:</p><pre><code class="language-bash">git clone https://github.com/mkassimi98/gstklvplugin.git
+This page describes how to build, install, configure and verify **gstklvplugin**.
+
+The canonical build and test system for the project is **Meson**. CMake is also supported as an alternative build path and is primarily useful when building the C++ example applications.
+
+The current Wiki baseline is:
+
+```text
+gstklvplugin v1.0.2
+GStreamer >= 1.20
+MISB ST 0601.8
+```
+
+---
+
+## 1. Choose a workflow
+
+The recommended installation path depends on what you are trying to do.
+
+```mermaid
+flowchart TD
+    SRC[(gstklvplugin source)] --> DEC{"What do you need?"}
+
+    DEC -->|Develop the plugin| DEV["Meson build"]
+    DEC -->|Install from source| SYS["Meson system install"]
+    DEC -->|Install a release package| DEB[/Debian package/]
+    DEC -->|Build C++ examples| CMA["CMake build"]
+    DEC -->|Use a container| DOC["Docker workflow"]
+    DEC -->|Deploy on ARM| ARM["Native Meson build"]
+
+    DEV --> ENV(["meson devenv"])
+    SYS --> VERIFY(["gst-inspect verification"])
+    DEB --> VERIFY
+    CMA --> VERIFY
+    ARM --> VERIFY
+
+    ENV --> VERIFY
+    DOC --> VERIFY
+
+    classDef source fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef decision fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef package fill:#6D4C41,stroke:#BCAAA4,color:#FFFFFF,stroke-width:2px;
+    classDef verify fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+    classDef container fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+
+    class SRC source;
+    class DEC decision;
+    class DEV,SYS,CMA,ARM build;
+    class DEB package;
+    class ENV,VERIFY verify;
+    class DOC container;
+```
+
+For most contributors, the recommended workflow is:
+
+```text
+Meson
+  │
+  ├── configure
+  ├── compile
+  ├── test
+  └── meson devenv
+```
+
+---
+
+# 2. Prerequisites
+
+On Ubuntu or Debian:
+
+```bash
+sudo apt-get update
+
+sudo apt-get install -y \
+  meson \
+  ninja-build \
+  pkg-config \
+  python3 \
+  gstreamer1.0-tools \
+  libgstreamer1.0-dev \
+  libgstreamer-plugins-base1.0-dev
+```
+
+These dependencies provide:
+
+| Component | Purpose |
+|---|---|
+| `meson` | Project configuration |
+| `ninja-build` | Meson compilation backend |
+| `pkg-config` | GStreamer dependency discovery |
+| `python3` | Scripts, examples and tooling |
+| `gstreamer1.0-tools` | `gst-inspect-1.0`, `gst-launch-1.0`, etc. |
+| `libgstreamer1.0-dev` | GStreamer development API |
+| `libgstreamer-plugins-base1.0-dev` | Base plugin APIs and test infrastructure |
+
+The Meson test suite also uses the GStreamer testing APIs supplied by the development packages above.
+
+---
+
+# 3. Runtime GStreamer plugins
+
+The `gstklvplugin` library itself does not require every GStreamer plugin collection.
+
+However, the example pipelines use components such as:
+
+```text
+H.264 / H.265 encoding
+H.264 / H.265 parsing
+MPEG-TS muxing and demuxing
+SRT
+UDP
+video decoding
+```
+
+For a typical Ubuntu/Debian development workstation:
+
+```bash
+sudo apt-get install -y \
+  gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good \
+  gstreamer1.0-plugins-bad \
+  gstreamer1.0-plugins-ugly \
+  gstreamer1.0-libav
+```
+
+The exact runtime dependencies depend on the pipeline.
+
+For example, a system may use:
+
+```text
+x264enc
+x265enc
+mpegtsmux
+tsdemux
+srtsrc
+srtsink
+udpsrc
+udpsink
+```
+
+or platform-specific hardware encoders and decoders.
+
+---
+
+# 4. Optional development tools
+
+For repository development and complete validation:
+
+```bash
+sudo apt-get install -y \
+  clang-format \
+  g++ \
+  graphviz
+```
+
+| Tool | Purpose |
+|---|---|
+| `clang-format` | C/C++ formatting validation |
+| `g++` | C++ examples |
+| `graphviz` | Doxygen diagrams |
+
+These are not required simply to load the plugin at runtime.
+
+---
+
+# 5. Get the source
+
+Clone the repository:
+
+```bash
+git clone https://github.com/mkassimi98/gstklvplugin.git
 cd gstklvplugin
-</code></pre><p>The stable branch is:</p><pre><code class="language-text">main
-</code></pre><p>Development work should normally use:</p><pre><code class="language-text">devel
-</code></pre><p>according to the repository development workflow.</p><hr><h1>7. Build a specific release</h1><p>Published versions are represented by Git tags.</p><p>For a reproducible build of the current Wiki baseline:</p><pre><code class="language-bash">git checkout v1.0.2
-</code></pre><p>The current baseline documented by this Wiki is:</p><pre><code class="language-text">gstklvplugin v1.0.2
-</code></pre><p>Using a release tag is recommended for deployments where reproducibility is more important than following active development.</p><hr><h1>8. Recommended Meson build</h1><p>Configure the project:</p><pre><code class="language-bash">meson setup build
-</code></pre><p>Compile:</p><pre><code class="language-bash">meson compile -C build
-</code></pre><p>Run the test suite:</p><pre><code class="language-bash">meson test -C build --print-errorlogs
-</code></pre><p>The development workflow is:</p><pre><code class="language-mermaid">flowchart LR
-    A["Source tree"] --&gt; B["meson setup build"]
-    B --&gt; C["meson compile -C build"]
+```
 
-    C --&gt; D["gstklvplugin.so"]
-    C --&gt; E["Test binaries"]
+The stable branch is:
 
-    D --&gt; F["meson devenv"]
-    E --&gt; G["meson test"]
-</code></pre><hr><h1>9. Reconfigure an existing build</h1><p>If the <code inline="">build</code> directory already exists, do not normally run <code inline="">meson setup build</code> again.</p><p>Reconfigure it with:</p><pre><code class="language-bash">meson setup --reconfigure build
-</code></pre><p>For a completely clean rebuild:</p><pre><code class="language-bash">meson setup build --wipe
-</code></pre><p>Then:</p><pre><code class="language-bash">meson compile -C build
+```text
+main
+```
+
+Development and integration work normally targets:
+
+```text
+devel
+```
+
+Released versions are represented by immutable Git tags.
+
+---
+
+# 6. Build a specific release
+
+For a reproducible build, check out a release tag.
+
+For the current Wiki baseline:
+
+```bash
+git checkout v1.0.2
+```
+
+This gives:
+
+```text
+gstklvplugin v1.0.2
+```
+
+rather than an arbitrary development snapshot.
+
+For deployments, using a specific release tag is recommended.
+
+---
+
+# 7. Recommended Meson build
+
+Configure the project:
+
+```bash
+meson setup build
+```
+
+Compile:
+
+```bash
+meson compile -C build
+```
+
+Run the test suite:
+
+```bash
 meson test -C build --print-errorlogs
-</code></pre><hr><h1>10. Development without installing</h1><p>During development, the plugin does <strong>not</strong> need to be installed system-wide.</p><p>Enter the Meson development environment:</p><pre><code class="language-bash">meson devenv -C build
-</code></pre><p>The development environment configures the paths needed to run the plugin directly from the build tree.</p><p>Conceptually:</p><pre><code class="language-mermaid">flowchart LR
-    A["build/src/gstklvplugin.so"] --&gt; B["Meson development environment"]
-    C["data/stanag4609_tags.ini"] --&gt; B
+```
 
-    B --&gt; D["GStreamer"]
-</code></pre><p>This avoids repeatedly installing development builds into the system.</p><hr><h1>11. Verify the development build</h1><p>Inside:</p><pre><code class="language-bash">meson devenv -C build
-</code></pre><p>run:</p><pre><code class="language-bash">gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>The plugin should expose four GStreamer elements:</p><pre><code class="language-text">klvmetaenc
+The normal development workflow is:
+
+```mermaid
+flowchart LR
+    SRC[(Source tree)] --> CFG["meson setup build"]
+    CFG --> BUILD["meson compile -C build"]
+
+    BUILD --> PLUGIN[/"gstklvplugin.so"/]
+    BUILD --> TESTS[["Meson test binaries"]]
+
+    PLUGIN --> ENV(["meson devenv"])
+    TESTS --> TEST{{"meson test"}}
+
+    TEST --> OK(["Tests passed"])
+    ENV --> READY(["Development environment"])
+
+    classDef source fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef artifact fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef test fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef success fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class SRC source;
+    class CFG,BUILD build;
+    class PLUGIN artifact;
+    class TESTS test;
+    class TEST test;
+    class ENV,READY,OK success;
+```
+
+---
+
+# 8. Reconfigure an existing build
+
+If `build/` already contains a configured Meson tree, reconfigure it with:
+
+```bash
+meson setup --reconfigure build
+```
+
+For example, to change the installation prefix:
+
+```bash
+meson setup --reconfigure build --prefix /usr/local
+```
+
+If a completely clean rebuild is required:
+
+```bash
+meson setup build --wipe
+```
+
+Then:
+
+```bash
+meson compile -C build
+meson test -C build --print-errorlogs
+```
+
+---
+
+# 9. Develop without installing
+
+During development, the plugin normally does **not** need to be installed into the system GStreamer directory.
+
+Enter the Meson development environment:
+
+```bash
+meson devenv -C build
+```
+
+The repository configures the build-local environment so that:
+
+```text
+GST_PLUGIN_PATH
+```
+
+points to:
+
+```text
+<repository>/build/src
+```
+
+and:
+
+```text
+KLV_TAGS_INI
+```
+
+points to:
+
+```text
+<repository>/data/stanag4609_tags.ini
+```
+
+The resulting relationship is:
+
+```mermaid
+flowchart LR
+    PLUGIN[/"build/src/gstklvplugin.so"/] --> ENV{{"Meson devenv"}}
+    REG[(stanag4609_tags.ini)] --> ENV
+
+    ENV --> GST(["GStreamer"])
+
+    GST --> ENC["klvmetaenc"]
+    GST --> DEC["klvmetadec"]
+    GST --> INJ["klvframeinject"]
+    GST --> PMT["tspmtrewrite"]
+
+    classDef artifact fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef config fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+    classDef env fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef runtime fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef plugin fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+
+    class PLUGIN artifact;
+    class REG config;
+    class ENV env;
+    class GST runtime;
+    class ENC,DEC,INJ,PMT plugin;
+```
+
+---
+
+# 10. Verify the uninstalled plugin
+
+Inside:
+
+```bash
+meson devenv -C build
+```
+
+run:
+
+```bash
+gst-inspect-1.0 --plugin klvplugin
+```
+
+The plugin should expose:
+
+```text
+klvmetaenc
 klvmetadec
 klvframeinject
 tspmtrewrite
-</code></pre><p>Each element can also be inspected individually:</p><pre><code class="language-bash">gst-inspect-1.0 klvmetaenc
+```
+
+Inspect individual elements:
+
+```bash
+gst-inspect-1.0 klvmetaenc
 gst-inspect-1.0 klvmetadec
 gst-inspect-1.0 klvframeinject
 gst-inspect-1.0 tspmtrewrite
-</code></pre><hr><h1>12. One-command development verification</h1><p>It is also possible to execute a command directly inside the Meson environment:</p><pre><code class="language-bash">meson devenv -C build \
-  gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>This is useful for:</p><ul><li><p>scripts;</p></li><li><p>CI;</p></li><li><p>quick verification;</p></li><li><p>automated testing.</p></li></ul><hr><h1>13. Manual environment configuration</h1><p>Instead of using <code inline="">meson devenv</code>, the development environment can be configured manually from the repository root.</p><pre><code class="language-bash">export GST_PLUGIN_PATH="$PWD/build/src:$GST_PLUGIN_PATH"
-export KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini"
-</code></pre><p>Then:</p><pre><code class="language-bash">gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>The relationship is:</p><pre><code class="language-mermaid">flowchart LR
-    A["gstklvplugin.so"] --&gt;|GST_PLUGIN_PATH| C["GStreamer"]
-    B["stanag4609_tags.ini"] --&gt;|KLV_TAGS_INI| C
+```
 
-    C --&gt; D["klvmetaenc"]
-    C --&gt; E["klvmetadec"]
-    C --&gt; F["klvframeinject"]
-    C --&gt; G["tspmtrewrite"]
-</code></pre><hr><h1>14. <code inline="">GST_PLUGIN_PATH</code></h1><p><code inline="">GST_PLUGIN_PATH</code> tells GStreamer where additional plugins can be found.</p><p>For a local development build:</p><pre><code class="language-text">GST_PLUGIN_PATH
+---
+
+# 11. One-command development verification
+
+A command can also be executed directly inside the Meson environment:
+
+```bash
+meson devenv -C build \
+  gst-inspect-1.0 --plugin klvplugin
+```
+
+This is particularly useful for:
+
+```text
+CI
+scripts
+automated checks
+quick local verification
+```
+
+---
+
+# 12. Manual environment configuration
+
+If `meson devenv` is not being used, the development paths can be exported manually:
+
+```bash
+export GST_PLUGIN_PATH="$PWD/build/src:$GST_PLUGIN_PATH"
+export KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini"
+```
+
+Then:
+
+```bash
+gst-inspect-1.0 --plugin klvplugin
+```
+
+```mermaid
+flowchart LR
+    SO[/"gstklvplugin.so"/] -->|GST_PLUGIN_PATH| GST(["GStreamer"])
+    INI[(ST 0601 registry)] -->|KLV_TAGS_INI| GST
+
+    GST --> ENC["klvmetaenc"]
+    GST --> DEC["klvmetadec"]
+    GST --> INJ["klvframeinject"]
+    GST --> PMT["tspmtrewrite"]
+
+    classDef artifact fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef registry fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+    classDef runtime fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef plugin fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+
+    class SO artifact;
+    class INI registry;
+    class GST runtime;
+    class ENC,DEC,INJ,PMT plugin;
+```
+
+---
+
+# 13. `GST_PLUGIN_PATH`
+
+`GST_PLUGIN_PATH` tells GStreamer where additional plugin libraries can be found.
+
+For an uninstalled build:
+
+```bash
+export GST_PLUGIN_PATH="$PWD/build/src:$GST_PLUGIN_PATH"
+```
+
+Conceptually:
+
+```text
+GST_PLUGIN_PATH
        │
        ▼
-&lt;repository&gt;/build/src
+build/src/
        │
        ▼
 gstklvplugin.so
-</code></pre><p>Example:</p><pre><code class="language-bash">export GST_PLUGIN_PATH="$PWD/build/src:$GST_PLUGIN_PATH"
-</code></pre><p>After a correct system-wide installation, GStreamer should normally discover the plugin through its standard plugin directories without requiring this variable.</p><hr><h1>15. <code inline="">KLV_TAGS_INI</code></h1><p>The ST 0601.8 metadata registry is stored in:</p><pre><code class="language-text">data/stanag4609_tags.ini
-</code></pre><p>For a source-tree build:</p><pre><code class="language-bash">export KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini"
-</code></pre><p>The current registry implements the project baseline:</p><pre><code class="language-text">MISB ST 0601.8
+```
+
+It is primarily needed while running directly from the build tree.
+
+After a correct system installation, GStreamer normally discovers the plugin through its standard plugin path.
+
+---
+
+# 14. `KLV_TAGS_INI`
+
+The ST 0601.8 registry is stored in:
+
+```text
+data/stanag4609_tags.ini
+```
+
+For an uninstalled build:
+
+```bash
+export KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini"
+```
+
+The current registry represents:
+
+```text
+MISB ST 0601.8
 Tags 1–95
-</code></pre><p>For an installed build, the registry is installed under the project data directory, normally:</p><pre><code class="language-text">${prefix}/share/gstklvplugin/stanag4609_tags.ini
-</code></pre><hr><h1>16. <code inline="">KLV_DEBUG</code></h1><p>Additional <code inline="">klvframeinject</code> diagnostics can be enabled with:</p><pre><code class="language-bash">export KLV_DEBUG=1
-</code></pre><p>This can be useful when inspecting:</p><pre><code class="language-text">generated KLV packets
+```
+
+For installed builds, the registry is installed under:
+
+```text
+${prefix}/share/gstklvplugin/stanag4609_tags.ini
+```
+
+---
+
+# 15. `KLV_DEBUG`
+
+Additional diagnostics for `klvframeinject` can be enabled with:
+
+```bash
+export KLV_DEBUG=1
+```
+
+This can help inspect:
+
+```text
+generated KLV packets
 metadata values
-buffer PTS/DTS
-KLV packet sizes
-</code></pre><p><code inline="">KLV_DEBUG</code> is separate from GStreamer's own debugging system.</p><hr><h1>17. <code inline="">GST_DEBUG</code></h1><p>Normal GStreamer diagnostics can be enabled with:</p><pre><code class="language-bash">export GST_DEBUG=3
-</code></pre><p>For plugin-loading problems, a more focused configuration is useful:</p><pre><code class="language-bash">GST_DEBUG=GST_PLUGIN_LOADING:6,gst_registry:6 \
+buffer timestamps
+packet sizes
+```
+
+This environment variable is independent from the normal GStreamer debugging system.
+
+---
+
+# 16. `GST_DEBUG`
+
+Enable GStreamer diagnostics with:
+
+```bash
+export GST_DEBUG=3
+```
+
+For detailed plugin discovery:
+
+```bash
+GST_DEBUG=GST_PLUGIN_LOADING:6,gst_registry:6 \
   gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>This provides detailed information about:</p><ul><li><p>plugin discovery;</p></li><li><p>shared-library loading;</p></li><li><p>registry handling;</p></li><li><p>plugin initialization.</p></li></ul><hr><h1>18. Run the complete validation suite</h1><p>The repository provides:</p><pre><code class="language-bash">./scripts/check_all.sh
-</code></pre><p>This runs the complete project validation workflow.</p><pre><code class="language-mermaid">flowchart TD
-    A["./scripts/check_all.sh"] --&gt; B["Configure and compile"]
-    B --&gt; C["Meson tests"]
-    C --&gt; D["Formatting validation"]
-    D --&gt; E["Python validation"]
-    E --&gt; F["Doxygen validation"]
-    F --&gt; G["Validation complete"]
-</code></pre><p>This workflow should normally be run before:</p><pre><code class="language-text">pull requests
+```
+
+This is useful when diagnosing:
+
+```text
+plugin search paths
+shared-library loading
+registry behaviour
+plugin initialization
+```
+
+---
+
+# 17. Full validation
+
+The repository provides:
+
+```bash
+./scripts/check_all.sh
+```
+
+This is the recommended complete validation bundle.
+
+```mermaid
+flowchart TD
+    START(["./scripts/check_all.sh"]) --> BUILD["Compile project"]
+    BUILD --> TEST{{"Meson tests"}}
+
+    TEST --> FORMAT{{"clang-format validation"}}
+    FORMAT --> PY{{"Python validation"}}
+    PY --> DOXY{{"Strict Doxygen generation"}}
+
+    DOXY --> PASS(["Validation complete"])
+
+    classDef command fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef process fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef test fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef success fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class START command;
+    class BUILD process;
+    class TEST,FORMAT,PY,DOXY test;
+    class PASS success;
+```
+
+The validation bundle includes:
+
+- Meson compilation;
+- Meson tests;
+- `clang-format --dry-run --Werror`;
+- Python bytecode checks for scripts and examples;
+- strict Doxygen generation.
+
+Run it before:
+
+```text
+pull requests
 releases
-deployment
 packaging
-</code></pre><hr><h1>19. Development environment helper</h1><p>The repository also provides:</p><pre><code class="language-bash">./scripts/dev_env.sh
-</code></pre><p>This helper prepares a development environment containing the project runtime configuration.</p><p>A command can also be executed directly:</p><pre><code class="language-bash">./scripts/dev_env.sh -- \
+deployment
+```
+
+whenever possible.
+
+---
+
+# 18. Formatting helpers
+
+Apply repository formatting:
+
+```bash
+./scripts/run_clang_tools.sh --format
+```
+
+Check formatting without modifying files:
+
+```bash
+./scripts/run_clang_tools.sh --format-check
+```
+
+Equivalent CMake targets are also available:
+
+```bash
+cmake -S . -B build-cmake \
+  -DGSTKLVPLUGIN_BUILD_EXAMPLES=ON
+
+cmake --build build-cmake --target format
+cmake --build build-cmake --target format-check
+```
+
+---
+
+# 19. Development environment helper
+
+The repository provides:
+
+```bash
+./scripts/dev_env.sh
+```
+
+It configures and builds the default development tree when required, then opens a shell with:
+
+```text
+GST_PLUGIN_PATH
+KLV_TAGS_INI
+GST_REGISTRY
+```
+
+already configured.
+
+Run a command directly:
+
+```bash
+./scripts/dev_env.sh -- \
   gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>This is useful for maintaining an isolated repository-specific environment.</p><hr><h1>20. System-wide installation with Meson</h1><p>To install under <code inline="">/usr/local</code>:</p><pre><code class="language-bash">meson setup build --prefix /usr/local
+```
+
+---
+
+# 20. System-wide installation with Meson
+
+For an installation under `/usr/local`:
+
+```bash
+meson setup build --prefix /usr/local
 meson compile -C build
 meson test -C build --print-errorlogs
 sudo meson install -C build
-</code></pre><p>If the build directory already exists:</p><pre><code class="language-bash">meson setup --reconfigure build --prefix /usr/local
-</code></pre><p>Then:</p><pre><code class="language-bash">meson compile -C build
+```
+
+For an existing build tree:
+
+```bash
+meson setup --reconfigure build --prefix /usr/local
+meson compile -C build
 meson test -C build --print-errorlogs
 sudo meson install -C build
-</code></pre><hr><h1>21. Installation layout</h1><p>A normal installation contains two important runtime components:</p><pre><code class="language-mermaid">flowchart TD
-    A["Meson installation"] --&gt; B["GStreamer plugin"]
-    A --&gt; C["ST 0601 registry"]
+```
 
-    B --&gt; D["GStreamer plugin directory"]
-    C --&gt; E["share/gstklvplugin/stanag4609_tags.ini"]
-</code></pre><p>The installed plugin file is:</p><pre><code class="language-text">gstklvplugin.so
-</code></pre><p>inside the appropriate GStreamer plugin directory for the target system.</p><p>The registry is installed as:</p><pre><code class="language-text">share/gstklvplugin/stanag4609_tags.ini
-</code></pre><p>relative to the selected installation prefix.</p><hr><h1>22. Determine the GStreamer plugin directory</h1><p>Do not assume a fixed architecture-specific path.</p><p>Query GStreamer using:</p><pre><code class="language-bash">pkg-config --variable=pluginsdir gstreamer-1.0
-</code></pre><p>Depending on the distribution and architecture, the result may resemble:</p><pre><code class="language-text">/usr/lib/x86_64-linux-gnu/gstreamer-1.0
-</code></pre><p>or another architecture-specific directory.</p><p>Deployment scripts should avoid hard-coding:</p><pre><code class="language-text">x86_64-linux-gnu
-</code></pre><p>when multiple architectures are expected.</p><hr><h1>23. Automated installation helper</h1><p>The repository contains:</p><pre><code class="language-bash">./scripts/install_plugin.sh
-</code></pre><p>For a validated installation:</p><pre><code class="language-bash">sudo ./scripts/install_plugin.sh \
+---
+
+# 21. Installed files
+
+A normal installation contains two important runtime components:
+
+```mermaid
+flowchart TD
+    INSTALL(["meson install"]) --> PLUGIN[/"GStreamer plugin"/]
+    INSTALL --> REG[(ST 0601 registry)]
+
+    PLUGIN --> SO["libdir/gstreamer-1.0/gstklvplugin.so"]
+    REG --> INI["share/gstklvplugin/stanag4609_tags.ini"]
+
+    classDef command fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef artifact fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef registry fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+    classDef path fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+
+    class INSTALL command;
+    class PLUGIN artifact;
+    class REG registry;
+    class SO,INI path;
+```
+
+The plugin filename is:
+
+```text
+gstklvplugin.so
+```
+
+The exact `libdir` depends on the target architecture and Linux distribution.
+
+---
+
+# 22. Find the GStreamer plugin directory
+
+Query the target system:
+
+```bash
+pkg-config --variable=pluginsdir gstreamer-1.0
+```
+
+On a Debian-family x86-64 system this may resemble:
+
+```text
+/usr/lib/x86_64-linux-gnu/gstreamer-1.0
+```
+
+Other architectures use their corresponding multiarch directory.
+
+Deployment scripts should therefore avoid hard-coding:
+
+```text
+x86_64-linux-gnu
+```
+
+when they are intended to support multiple architectures.
+
+---
+
+# 23. Automated installation helper
+
+The repository provides:
+
+```bash
+./scripts/install_plugin.sh
+```
+
+For a full configure/build/validate/install flow:
+
+```bash
+sudo ./scripts/install_plugin.sh \
   --run-checks \
   --install \
   --prefix /usr/local
-</code></pre><p>The helper performs the build and installation workflow defined by the project.</p><blockquote><p>[!NOTE]<br>Administrative privileges depend on the selected installation prefix. The helper itself should be invoked according to the privilege model of the target system.</p></blockquote><hr><h1>24. Staged installation</h1><p>A staged installation is useful for:</p><ul><li><p>packaging;</p></li><li><p>CI;</p></li><li><p>container images;</p></li><li><p>deployment bundles.</p></li></ul><p>Example:</p><pre><code class="language-bash">./scripts/install_plugin.sh \
+```
+
+The helper supports:
+
+```text
+--build-dir
+--prefix
+--reconfigure
+--skip-build
+--run-checks
+--skip-doxygen
+--install
+--destdir
+```
+
+The helper itself does not automatically elevate privileges.
+
+Use the privilege model appropriate for the selected installation prefix.
+
+---
+
+# 24. Staged installation
+
+For packaging or deployment preparation:
+
+```bash
+./scripts/install_plugin.sh \
   --run-checks \
   --install \
   --prefix /usr \
   --destdir /tmp/gstklvplugin-stage
-</code></pre><p>Conceptually:</p><pre><code class="language-mermaid">flowchart TD
-    A["Meson build"] --&gt; B["DESTDIR staging root"]
+```
 
-    B --&gt; C["usr/lib/.../gstreamer-1.0/gstklvplugin.so"]
-    B --&gt; D["usr/share/gstklvplugin/stanag4609_tags.ini"]
-</code></pre><p>The exact <code inline="">lib</code> architecture path is determined by the target system.</p><hr><h1>25. Install using a Debian package</h1><p>Released versions may provide Debian packages for supported architectures.</p><p>Download the package corresponding to the target architecture from:</p><pre><code class="language-text">https://github.com/mkassimi98/gstklvplugin/releases
-</code></pre><p>Then install it using:</p><pre><code class="language-bash">sudo apt install ./gstklvplugin_1.0.2_&lt;architecture&gt;.deb
-</code></pre><p>Typical Debian architecture identifiers include:</p><pre><code class="language-text">amd64
-arm64
-armhf
-</code></pre><p>Use the package that matches the operating system architecture.</p><hr><h1>26. Why use <code inline="">apt install</code> for local packages?</h1><p>For a local <code inline="">.deb</code>, prefer:</p><pre><code class="language-bash">sudo apt install ./package.deb
-</code></pre><p>rather than only:</p><pre><code class="language-bash">sudo dpkg -i package.deb
-</code></pre><p>because <code inline="">apt</code> can resolve package dependencies when necessary.</p><hr><h1>27. Verify a package installation</h1><p>After installation:</p><pre><code class="language-bash">gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>Check every exported element:</p><pre><code class="language-bash">gst-inspect-1.0 --exists klvmetaenc
-gst-inspect-1.0 --exists klvmetadec
-gst-inspect-1.0 --exists klvframeinject
-gst-inspect-1.0 --exists tspmtrewrite
-</code></pre><p>Successful <code inline="">--exists</code> commands return exit status:</p><pre><code class="language-text">0
-</code></pre><hr><h1>28. CMake alternative</h1><p>Meson is the canonical project build and test system.</p><p>CMake is available as an alternative build path and is particularly useful for the C++ examples.</p><p>Configure:</p><pre><code class="language-bash">cmake -S . -B build-cmake
-</code></pre><p>Build:</p><pre><code class="language-bash">cmake --build build-cmake
-</code></pre><p>Install:</p><pre><code class="language-bash">sudo cmake --install build-cmake
-</code></pre><blockquote><p>[!IMPORTANT]<br>Meson remains the canonical test and validation workflow for <code inline="">gstklvplugin</code>.</p></blockquote><hr><h1>29. Build the C++ examples</h1><p>Enable the C++ example applications:</p><pre><code class="language-bash">cmake -S . -B build-cmake \
+The workflow is:
+
+```mermaid
+flowchart LR
+    SRC[(Source)] --> BUILD["Meson build"]
+    BUILD --> VALID{{"Validation"}}
+    VALID --> STAGE[/"DESTDIR staging tree"/]
+
+    STAGE --> SO["gstklvplugin.so"]
+    STAGE --> INI["stanag4609_tags.ini"]
+
+    classDef source fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef validation fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef stage fill:#6D4C41,stroke:#BCAAA4,color:#FFFFFF,stroke-width:2px;
+    classDef artifact fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+
+    class SRC source;
+    class BUILD build;
+    class VALID validation;
+    class STAGE stage;
+    class SO,INI artifact;
+```
+
+This is useful for:
+
+```text
+Debian packaging
+container images
+CI
+deployment bundles
+filesystem inspection
+```
+
+---
+
+# 25. CMake alternative
+
+Meson is the canonical build and test workflow.
+
+CMake remains available as an alternative:
+
+```bash
+cmake -S . -B build-cmake
+cmake --build build-cmake
+```
+
+Install:
+
+```bash
+sudo cmake --install build-cmake
+```
+
+The CMake installation uses:
+
+```text
+${CMAKE_INSTALL_LIBDIR}/gstreamer-1.0
+```
+
+which supports Debian multiarch layouts.
+
+---
+
+# 26. Build the C++ examples
+
+Enable the example executables with:
+
+```bash
+cmake -S . -B build-cmake \
   -DGSTKLVPLUGIN_BUILD_EXAMPLES=ON
-</code></pre><p>Then:</p><pre><code class="language-bash">cmake --build build-cmake
-</code></pre><p>The example applications cover workflows such as:</p><pre><code class="language-text">SRT sender
+```
+
+Then:
+
+```bash
+cmake --build build-cmake
+```
+
+The example applications cover:
+
+```text
+SRT sender
 SRT receiver
 UDP sender
 UDP receiver
 MPEG-TS recorder
 MPEG-TS reader
-</code></pre><hr><h1>30. Raspberry Pi and ARM</h1><p>Native builds can use the same Meson workflow on Debian-family ARM systems.</p><p>Examples include:</p><pre><code class="language-text">Raspberry Pi OS
-Ubuntu ARM64
+```
+
+> [!IMPORTANT]
+> Meson remains the canonical test runner for the project.
+>
+> CMake is primarily an alternative build path and the build system used for the C++ example applications.
+
+---
+
+# 27. Build a Debian package
+
+The repository provides:
+
+```text
+packaging/deb/build_deb.sh
+```
+
+Build a package:
+
+```bash
+./packaging/deb/build_deb.sh
+```
+
+Generated packages are placed in:
+
+```text
+packaging/out/
+```
+
+Run validation before packaging:
+
+```bash
+./packaging/deb/build_deb.sh --run-checks
+```
+
+The package version is read from:
+
+```text
+meson.build
+```
+
+unless explicitly overridden.
+
+The architecture is normally detected using:
+
+```text
+dpkg-architecture
+```
+
+The resulting filename follows:
+
+```text
+gstklvplugin_<version>_<architecture>.deb
+```
+
+For example:
+
+```text
+gstklvplugin_1.0.2_amd64.deb
+```
+
+---
+
+# 28. Debian package build flow
+
+```mermaid
+flowchart LR
+    SRC[(Source tree)] --> MESON["Meson build"]
+    MESON --> TEST{{"Optional validation"}}
+    TEST --> STAGE[/"Temporary staging root"/]
+
+    STAGE --> DEPS["dpkg-shlibdeps"]
+    DEPS --> CTRL["Generate DEBIAN/control"]
+    CTRL --> DEB[/"gstklvplugin .deb"/]
+
+    classDef source fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef test fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef staging fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+    classDef package fill:#6D4C41,stroke:#BCAAA4,color:#FFFFFF,stroke-width:2px;
+    classDef output fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+
+    class SRC source;
+    class MESON build;
+    class TEST test;
+    class STAGE staging;
+    class DEPS,CTRL package;
+    class DEB output;
+```
+
+The packaging helper calculates shared-library dependencies using:
+
+```text
+dpkg-shlibdeps
+```
+
+instead of hard-coding them.
+
+---
+
+# 29. Install a Debian package
+
+If a `.deb` package is available for the target architecture:
+
+```bash
+sudo apt install ./gstklvplugin_<version>_<architecture>.deb
+```
+
+For example:
+
+```bash
+sudo apt install ./gstklvplugin_1.0.2_amd64.deb
+```
+
+Using:
+
+```bash
+apt install ./package.deb
+```
+
+is generally preferable to:
+
+```bash
+dpkg -i package.deb
+```
+
+because `apt` can resolve missing package dependencies.
+
+---
+
+# 30. Raspberry Pi and ARM
+
+Native builds are supported on Debian-family ARM systems such as:
+
+```text
+Raspberry Pi OS
+Ubuntu ARM
 Debian ARM
-</code></pre><p>Build natively:</p><pre><code class="language-bash">meson setup build
+```
+
+The normal Meson workflow applies:
+
+```bash
+meson setup build
 meson compile -C build
 meson test -C build --print-errorlogs
 sudo meson install -C build
-</code></pre><p>The same source tree can therefore target different architectures:</p><pre><code class="language-mermaid">flowchart LR
-    A["gstklvplugin source"] --&gt; B{"Target architecture"}
+```
 
-    B --&gt;|x86-64| C["amd64 native build"]
-    B --&gt;|64-bit ARM| D["arm64 native build"]
-    B --&gt;|32-bit ARM| E["armhf native build"]
+The source tree remains architecture independent:
 
-    C --&gt; F["Native GStreamer plugin directory"]
-    D --&gt; F
-    E --&gt; F
-</code></pre><hr><h1>31. Native build vs cross-compilation</h1><p>A native build means:</p><pre><code class="language-text">Compile on target architecture
-        │
-        ▼
-Run on the same architecture
-</code></pre><p>For example:</p><pre><code class="language-text">Raspberry Pi
+```mermaid
+flowchart TD
+    SRC[(gstklvplugin source)] --> ARCH{"Native target architecture"}
+
+    ARCH -->|x86-64| AMD["amd64 build"]
+    ARCH -->|64-bit ARM| A64["arm64 build"]
+    ARCH -->|32-bit ARM| A32["armhf build"]
+
+    AMD --> GST(["Native GStreamer plugin directory"])
+    A64 --> GST
+    A32 --> GST
+
+    classDef source fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef decision fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef runtime fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class SRC source;
+    class ARCH decision;
+    class AMD,A64,A32 build;
+    class GST runtime;
+```
+
+Meson uses the platform's native `libdir`, so Debian-family multiarch plugin paths are handled automatically.
+
+---
+
+# 31. Native build vs cross-compilation
+
+A native build means:
+
+```text
+Compile on ARM
+      │
+      ▼
+Run on ARM
+```
+
+For example:
+
+```text
+Raspberry Pi
      │
      ├── compile
-     └── run
-</code></pre><p>Cross-compilation is different:</p><pre><code class="language-text">x86 development machine
-        │
-        ▼
-compile ARM binaries
-        │
-        ▼
-ARM target
-</code></pre><p>Cross-compilation requires additional infrastructure such as:</p><ul><li><p>cross compiler;</p></li><li><p>target sysroot;</p></li><li><p>target GStreamer development libraries;</p></li><li><p>Meson cross file;</p></li><li><p>architecture-specific dependencies.</p></li></ul><p>The repository does not currently provide preconfigured Meson cross files for every target architecture.</p><hr><h1>32. Build a Debian package locally</h1><p>The repository contains:</p><pre><code class="language-text">packaging/deb/build_deb.sh
-</code></pre><p>Build a package using:</p><pre><code class="language-bash">./packaging/deb/build_deb.sh
-</code></pre><p>Generated packages are written under:</p><pre><code class="language-text">packaging/out/
-</code></pre><p>For a validated package build:</p><pre><code class="language-bash">./packaging/deb/build_deb.sh --run-checks
-</code></pre><p>The generated architecture depends on the build environment.</p><p>Examples include:</p><pre><code class="language-text">amd64
-arm64
-armhf
-</code></pre><hr><h1>33. How GStreamer discovers the plugin</h1><p>GStreamer maintains a plugin registry.</p><p>The discovery process is conceptually:</p><pre><code class="language-mermaid">flowchart TD
-    A["Search GStreamer plugin paths"] --&gt; B["Find gstklvplugin.so"]
-    B --&gt; C["Load shared library"]
-    C --&gt; D["Run plugin initialization"]
-    D --&gt; E["Register plugin elements"]
-    E --&gt; F["Update GStreamer registry"]
-</code></pre><p>A <code inline="">.so</code> file existing on disk does <strong>not</strong> necessarily mean that GStreamer loaded it successfully.</p><p>Always verify with:</p><pre><code class="language-bash">gst-inspect-1.0 --plugin klvplugin
-</code></pre><hr><h1>34. Verify individual elements</h1><p>For example:</p><pre><code class="language-bash">gst-inspect-1.0 --exists klvmetaenc \
-  &amp;&amp; echo "klvmetaenc is available"
-</code></pre><p>The same can be done for:</p><pre><code class="language-bash">gst-inspect-1.0 --exists klvmetadec
-gst-inspect-1.0 --exists klvframeinject
-gst-inspect-1.0 --exists tspmtrewrite
-</code></pre><p>This is particularly useful in:</p><pre><code class="language-text">CI
-deployment scripts
-container health checks
-installation tests
-</code></pre><hr><h1>35. Plugin blacklisting</h1><p>GStreamer can blacklist a plugin if loading failed.</p><p>List blacklisted plugins:</p><pre><code class="language-bash">gst-inspect-1.0 -b
-</code></pre><p>Search specifically for this project:</p><pre><code class="language-bash">gst-inspect-1.0 -b \
-  | grep -Ei 'gstklvplugin|klvplugin|gstklv'
-</code></pre><p>Possible causes include:</p><ul><li><p>missing shared-library dependencies;</p></li><li><p>incompatible GStreamer installation;</p></li><li><p>plugin initialization failure;</p></li><li><p>stale registry information;</p></li><li><p>a previously broken plugin build.</p></li></ul><hr><h1>36. Clear the GStreamer registry cache</h1><p>If the underlying loading problem has already been fixed but GStreamer continues to use stale registry information:</p><pre><code class="language-bash">rm -f \
-  "${XDG_CACHE_HOME:-$HOME/.cache}/gstreamer-1.0"/registry.*.bin
-</code></pre><p>Then run:</p><pre><code class="language-bash">gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>GStreamer will rebuild its plugin registry.</p><hr><h1>37. Use an isolated registry for debugging</h1><p>Instead of modifying the normal user registry, use a temporary registry:</p><pre><code class="language-bash">GST_REGISTRY=/tmp/gst-registry-clean.bin \
-GST_PLUGIN_PATH="$PWD/build/src" \
-KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini" \
+     └── execute
+```
+
+Cross-compilation is different:
+
+```mermaid
+flowchart LR
+    HOST(["x86 development host"]) --> TOOL["Cross compiler"]
+    SYSROOT[(ARM sysroot)] --> TOOL
+    TARGETLIB[(ARM GStreamer development libraries)] --> TOOL
+
+    TOOL --> BIN[/"ARM gstklvplugin.so"/]
+    BIN --> TARGET(["ARM target"])
+
+    classDef host fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef config fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef artifact fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef target fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class HOST host;
+    class SYSROOT,TARGETLIB config;
+    class TOOL build;
+    class BIN artifact;
+    class TARGET target;
+```
+
+Cross-compilation additionally requires:
+
+```text
+cross compiler
+target sysroot
+Meson cross file
+target GStreamer development libraries
+architecture-specific dependencies
+```
+
+The repository does not currently ship preconfigured Meson cross files for every target platform.
+
+---
+
+# 32. How GStreamer discovers gstklvplugin
+
+GStreamer maintains a plugin registry.
+
+The normal discovery process is:
+
+```mermaid
+flowchart TD
+    START(["gst-inspect-1.0"]) --> SEARCH["Search plugin paths"]
+    SEARCH --> FOUND{"gstklvplugin.so found?"}
+
+    FOUND -->|No| MISSING(["Plugin unavailable"])
+    FOUND -->|Yes| LOAD["Load shared library"]
+
+    LOAD --> INIT{"Plugin initialization succeeds?"}
+
+    INIT -->|No| BLACK(["Plugin may be blacklisted"])
+    INIT -->|Yes| REG["Register plugin elements"]
+
+    REG --> CACHE[(GStreamer registry)]
+    CACHE --> READY(["Plugin available"])
+
+    classDef command fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef process fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef decision fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef error fill:#B71C1C,stroke:#EF9A9A,color:#FFFFFF,stroke-width:2px;
+    classDef registry fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+    classDef success fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class START command;
+    class SEARCH,LOAD,REG process;
+    class FOUND,INIT decision;
+    class MISSING,BLACK error;
+    class CACHE registry;
+    class READY success;
+```
+
+A plugin file existing on disk does **not** guarantee that GStreamer loaded it successfully.
+
+Always verify discovery.
+
+---
+
+# 33. Inspect the complete plugin
+
+Run:
+
+```bash
 gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>This is particularly useful during plugin development.</p><p>If the plugin loads correctly using the temporary registry but fails using the normal registry, stale cached state is a likely cause.</p><hr><h1>38. Diagnose plugin-loading failures</h1><p>Enable detailed plugin-loader diagnostics:</p><pre><code class="language-bash">GST_DEBUG=GST_PLUGIN_LOADING:6,gst_registry:6 \
-  gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>Inspect shared-library dependencies:</p><pre><code class="language-bash">ldd build/src/gstklvplugin.so
-</code></pre><p>Look for:</p><pre><code class="language-text">not found
-</code></pre><p>A useful troubleshooting flow is:</p><pre><code class="language-mermaid">flowchart TD
-    A["Plugin not visible"] --&gt; B["Check GStreamer blacklist"]
+```
 
-    B --&gt; C{"Plugin blacklisted?"}
+This shows:
 
-    C --&gt;|Yes| D["Use a clean registry"]
-    C --&gt;|No| E["Check GST_PLUGIN_PATH"]
+```text
+plugin metadata
+shared-library filename
+registered elements
+```
 
-    D --&gt; F["Enable plugin-loading debug"]
-    E --&gt; F
+Expected elements:
 
-    F --&gt; G["Inspect dependencies with ldd"]
-    G --&gt; H["Fix the actual loading problem"]
-    H --&gt; I["Run gst-inspect again"]
-</code></pre><hr><h1>39. Verify the ST 0601.8 registry</h1><p>A plugin can load successfully while the metadata registry is incorrectly configured.</p><p>For a source-tree build:</p><pre><code class="language-bash">echo "$KLV_TAGS_INI"
-</code></pre><p>It should point to:</p><pre><code class="language-text">&lt;repository&gt;/data/stanag4609_tags.ini
-</code></pre><p>The current project registry represents:</p><pre><code class="language-text">MISB ST 0601.8
-Tags 1–95
-</code></pre><hr><h1>40. Verify an ST 0601 round trip</h1><p>After building:</p><pre><code class="language-bash">export GST_PLUGIN_PATH="$PWD/build/src:$GST_PLUGIN_PATH"
-export KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini"
-</code></pre><p>run the repository round-trip example:</p><pre><code class="language-bash">python3 examples/test_95_tags.py
-</code></pre><p>The workflow is:</p><pre><code class="language-mermaid">flowchart LR
-    A["ST 0601 JSON"] --&gt; B["klvmetaenc"]
-    B --&gt; C["MISB ST 0601 KLV"]
-    C --&gt; D["klvmetadec"]
-    D --&gt; E["Decoded JSON"]
-</code></pre><p>This verifies more than plugin discovery.</p><p>It exercises the actual:</p><pre><code class="language-text">JSON encoding
-ST 0601 registry
-KLV generation
-KLV decoding
-JSON output
-</code></pre><p>path.</p><hr><h1>41. Minimum post-install verification</h1><p>At minimum:</p><pre><code class="language-bash">gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>Then:</p><pre><code class="language-bash">gst-inspect-1.0 --exists klvmetaenc
+```text
+klvmetaenc
+klvmetadec
+klvframeinject
+tspmtrewrite
+```
+
+---
+
+# 34. Check individual elements
+
+```bash
+gst-inspect-1.0 --exists klvmetaenc
 gst-inspect-1.0 --exists klvmetadec
 gst-inspect-1.0 --exists klvframeinject
 gst-inspect-1.0 --exists tspmtrewrite
-</code></pre><p>For a source build also run:</p><pre><code class="language-bash">meson test -C build --print-errorlogs
-</code></pre><p>and:</p><pre><code class="language-bash">python3 examples/test_95_tags.py
-</code></pre><p>A healthy installation should therefore satisfy:</p><pre><code class="language-text">Plugin discovered          ✓
-klvmetaenc loaded          ✓
-klvmetadec loaded          ✓
-klvframeinject loaded      ✓
-tspmtrewrite loaded        ✓
-ST 0601 registry available ✓
-Tests passing              ✓
-KLV round trip working     ✓
-</code></pre><hr><h1>42. Recommended development workflow</h1><p>For normal development:</p><pre><code class="language-bash">git checkout devel
+```
+
+`gst-inspect-1.0 --exists` returns exit status:
+
+```text
+0
+```
+
+when the requested element or plugin is available.
+
+Example:
+
+```bash
+gst-inspect-1.0 --exists klvmetaenc \
+  && echo "klvmetaenc is available"
+```
+
+---
+
+# 35. Check an uninstalled build explicitly
+
+Without entering `meson devenv`:
+
+```bash
+GST_PLUGIN_PATH="$PWD/build/src" \
+KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini" \
+gst-inspect-1.0 --plugin klvplugin
+```
+
+Or:
+
+```bash
+meson devenv -C build \
+  gst-inspect-1.0 --plugin klvplugin
+```
+
+---
+
+# 36. Plugin blacklist
+
+GStreamer can blacklist a plugin that previously failed to load.
+
+List blacklisted plugins:
+
+```bash
+gst-inspect-1.0 -b
+```
+
+Search specifically for this project:
+
+```bash
+gst-inspect-1.0 -b \
+  | grep -Ei 'gstklvplugin|klvplugin|gstklv'
+```
+
+Typical causes include:
+
+```text
+missing runtime dependency
+plugin initialization failure
+GStreamer ABI mismatch
+stale registry cache
+broken development build
+```
+
+---
+
+# 37. Clear stale registry entries
+
+The normal GStreamer user registry is stored under:
+
+```bash
+echo "${XDG_CACHE_HOME:-$HOME/.cache}/gstreamer-1.0"
+```
+
+Remove cached registries:
+
+```bash
+rm -f \
+  "${XDG_CACHE_HOME:-$HOME/.cache}/gstreamer-1.0"/registry.*.bin
+```
+
+Then:
+
+```bash
+gst-inspect-1.0 --plugin klvplugin
+```
+
+GStreamer will rebuild its registry.
+
+---
+
+# 38. Use a clean temporary registry
+
+During development, it can be preferable not to touch the normal user registry.
+
+Use:
+
+```bash
+GST_REGISTRY=/tmp/gst-registry-clean.bin \
+GST_PLUGIN_PATH="$PWD/build/src" \
+KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini" \
+gst-inspect-1.0 --plugin klvplugin
+```
+
+If the plugin works with the temporary registry but not with the default registry, stale cached state is a likely cause.
+
+---
+
+# 39. Diagnose plugin-loading failures
+
+Enable detailed loader diagnostics:
+
+```bash
+GST_DEBUG=GST_PLUGIN_LOADING:6,gst_registry:6 \
+  gst-inspect-1.0 --plugin klvplugin
+```
+
+Inspect shared-library dependencies:
+
+```bash
+ldd build/src/gstklvplugin.so
+```
+
+Look for:
+
+```text
+not found
+```
+
+A useful troubleshooting flow is:
+
+```mermaid
+flowchart TD
+    START(["Plugin not visible"]) --> BLACK["Check gst-inspect blacklist"]
+    BLACK --> ISBLACK{"Blacklisted?"}
+
+    ISBLACK -->|Yes| CLEAN["Use a clean registry"]
+    ISBLACK -->|No| PATH["Check GST_PLUGIN_PATH"]
+
+    CLEAN --> DEBUG["Enable GST_PLUGIN_LOADING debug"]
+    PATH --> DEBUG
+
+    DEBUG --> DEPS["Inspect dependencies with ldd"]
+    DEPS --> FOUND{"Missing dependency or load error found?"}
+
+    FOUND -->|Yes| FIX["Fix actual loading problem"]
+    FOUND -->|No| CONFIG["Check build and GStreamer ABI"]
+
+    FIX --> RETRY(["Run gst-inspect again"])
+    CONFIG --> RETRY
+
+    classDef start fill:#B71C1C,stroke:#EF9A9A,color:#FFFFFF,stroke-width:2px;
+    classDef process fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef decision fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef fix fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef success fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class START start;
+    class BLACK,CLEAN,PATH,DEBUG,DEPS,CONFIG process;
+    class ISBLACK,FOUND decision;
+    class FIX fix;
+    class RETRY success;
+```
+
+Deleting the registry repeatedly will not solve an actual unresolved shared-library or initialization problem.
+
+---
+
+# 40. Verify the metadata registry
+
+A plugin can load successfully while its metadata registry is incorrectly configured.
+
+For a source build:
+
+```bash
+echo "$KLV_TAGS_INI"
+```
+
+It should point to:
+
+```text
+<repository>/data/stanag4609_tags.ini
+```
+
+The current registry represents:
+
+```text
+MISB ST 0601.8
+Tags 1–95
+```
+
+---
+
+# 41. Verify the ST 0601 round trip
+
+For a source build:
+
+```bash
+export GST_PLUGIN_PATH="$PWD/build/src:$GST_PLUGIN_PATH"
+export KLV_TAGS_INI="$PWD/data/stanag4609_tags.ini"
+```
+
+Run:
+
+```bash
+python3 examples/test_95_tags.py
+```
+
+The functional path is:
+
+```mermaid
+flowchart LR
+    JSON[/"ST 0601 JSON"/] --> ENC["klvmetaenc"]
+    ENC --> KLV[("ST 0601 KLV")]
+    KLV --> DEC["klvmetadec"]
+    DEC --> OUT[/"Decoded JSON"/]
+
+    classDef data fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef plugin fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef binary fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+    classDef output fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class JSON data;
+    class ENC,DEC plugin;
+    class KLV binary;
+    class OUT output;
+```
+
+This validates more than simple plugin discovery.
+
+It exercises:
+
+```text
+JSON parsing
+ST 0601 registry lookup
+KLV encoding
+KLV decoding
+numeric mappings
+binary fields
+JSON output
+```
+
+---
+
+# 42. Minimum post-install verification
+
+At minimum:
+
+```bash
+gst-inspect-1.0 --plugin klvplugin
+```
+
+Then:
+
+```bash
+gst-inspect-1.0 --exists klvmetaenc
+gst-inspect-1.0 --exists klvmetadec
+gst-inspect-1.0 --exists klvframeinject
+gst-inspect-1.0 --exists tspmtrewrite
+```
+
+For source builds:
+
+```bash
+meson test -C build --print-errorlogs
+```
+
+and:
+
+```bash
+python3 examples/test_95_tags.py
+```
+
+A healthy installation should satisfy:
+
+| Check | Expected |
+|---|:---:|
+| Plugin discovered | ✅ |
+| `klvmetaenc` available | ✅ |
+| `klvmetadec` available | ✅ |
+| `klvframeinject` available | ✅ |
+| `tspmtrewrite` available | ✅ |
+| ST 0601 registry available | ✅ |
+| Meson tests passing | ✅ |
+| JSON ↔ KLV round trip working | ✅ |
+
+---
+
+# 43. Recommended developer loop
+
+The day-to-day development workflow is:
+
+```bash
+git checkout devel
 
 meson setup build
 meson compile -C build
 meson test -C build --print-errorlogs
 
 meson devenv -C build
-</code></pre><p>Inside the development environment:</p><pre><code class="language-bash">gst-inspect-1.0 --plugin klvplugin
-</code></pre><p>After modifying the source:</p><pre><code class="language-bash">meson compile -C build
-meson test -C build --print-errorlogs
-</code></pre><p>This keeps development builds isolated from the system GStreamer installation.</p><hr><h1>43. Recommended deployment workflow</h1><p>For production or reproducible deployments:</p><pre><code class="language-mermaid">flowchart LR
-    A["Choose a release tag"] --&gt; B["Build or obtain package"]
-    B --&gt; C["Run validation"]
-    C --&gt; D["Install on target"]
-    D --&gt; E["Verify with gst-inspect"]
-    E --&gt; F["Run application smoke test"]
-</code></pre><p>Prefer a published release such as:</p><pre><code class="language-text">v1.0.2
-</code></pre><p>instead of deploying an arbitrary development commit.</p><hr><h1>44. Installation checklist</h1><p>Before considering the installation complete:</p><ul class="contains-task-list"><li class="task-list-item"><p><input type="checkbox" disabled=""> GStreamer 1.20 or newer is available.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> The plugin builds successfully.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> <code inline="">gstklvplugin.so</code> is available to GStreamer.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> <code inline="">stanag4609_tags.ini</code> is available.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> <code inline="">gst-inspect-1.0 --plugin klvplugin</code> succeeds.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> <code inline="">klvmetaenc</code> is visible.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> <code inline="">klvmetadec</code> is visible.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> <code inline="">klvframeinject</code> is visible.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> <code inline="">tspmtrewrite</code> is visible.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> The plugin is not blacklisted.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> Meson tests pass for a source build.</p></li><li class="task-list-item"><p><input type="checkbox" disabled=""> The ST 0601.8 round-trip example succeeds.</p></li></ul><hr><h1>45. Next steps</h1><p>Once installation has been verified:</p><p>➡️ <strong>[[Quick Start]]</strong></p><p>Run the first JSON → KLV → JSON workflow.</p><p>➡️ <strong>[[Pipeline Architecture]]</strong></p><p>Understand how the four plugin elements fit together.</p><p>➡️ <strong>[[klvmetaenc]]</strong></p><p>Encode application JSON into ST 0601 KLV.</p><p>➡️ <strong>[[klvmetadec]]</strong></p><p>Decode ST 0601 KLV into application JSON.</p><p>➡️ <strong>[[klvframeinject]]</strong></p><p>Generate synchronized KLV alongside encoded video.</p><p>➡️ <strong>[[tspmtrewrite]]</strong></p><p>Add the project's MPEG-TS KLV metadata signalling.</p><p>➡️ <strong>[[SRT Streaming]]</strong></p><p>Build a complete live network pipeline.</p><p>➡️ <strong>[[Troubleshooting]]</strong></p><p>Diagnose plugin loading, pipeline and metadata problems.</p></body></html>
+```
 
-## Mermaid test
+After source changes:
+
+```bash
+meson compile -C build
+meson test -C build --print-errorlogs
+```
+
+Before submitting significant changes:
+
+```bash
+./scripts/check_all.sh
+```
 
 ```mermaid
 flowchart LR
-    A["gstklvplugin"] --> B["GStreamer"]
-    B --> C["MPEG-TS"]
-    C --> D["SRT"]
+    CODE[(Edit source)] --> BUILD["Compile"]
+    BUILD --> TEST{{"Run tests"}}
+
+    TEST -->|Pass| DEV(["Run in meson devenv"])
+    TEST -->|Fail| CODE
+
+    DEV --> CHECK{{"./scripts/check_all.sh"}}
+    CHECK -->|Pass| READY(["Ready for review"])
+    CHECK -->|Fail| CODE
+
+    classDef source fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef test fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef runtime fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef success fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class CODE source;
+    class BUILD build;
+    class TEST,CHECK test;
+    class DEV runtime;
+    class READY success;
 ```
+
+---
+
+# 44. Recommended deployment workflow
+
+For a reproducible target deployment:
+
+```mermaid
+flowchart LR
+    TAG[(Release tag)] --> BUILD["Build or obtain package"]
+    BUILD --> VALID{{"Validate"}}
+    VALID --> INSTALL["Install on target"]
+    INSTALL --> INSPECT{{"gst-inspect"}}
+    INSPECT --> SMOKE["Application smoke test"]
+    SMOKE --> READY(["Deployment ready"])
+
+    classDef source fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef test fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef install fill:#6D4C41,stroke:#BCAAA4,color:#FFFFFF,stroke-width:2px;
+    classDef success fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class TAG source;
+    class BUILD build;
+    class VALID,INSPECT test;
+    class INSTALL,SMOKE install;
+    class READY success;
+```
+
+Prefer:
+
+```text
+published release tag
+```
+
+over:
+
+```text
+arbitrary development commit
+```
+
+for production deployments.
+
+---
+
+# 45. Installation checklist
+
+Before considering installation complete:
+
+- [ ] GStreamer 1.20 or newer is available.
+- [ ] Meson and Ninja are available for source builds.
+- [ ] `gstklvplugin.so` builds successfully.
+- [ ] `stanag4609_tags.ini` is available.
+- [ ] `gst-inspect-1.0 --plugin klvplugin` succeeds.
+- [ ] `klvmetaenc` is visible.
+- [ ] `klvmetadec` is visible.
+- [ ] `klvframeinject` is visible.
+- [ ] `tspmtrewrite` is visible.
+- [ ] The plugin is not blacklisted.
+- [ ] Meson tests pass.
+- [ ] `examples/test_95_tags.py` succeeds.
+- [ ] Deployment-specific smoke tests pass.
+
+---
+
+# 46. Installation architecture summary
+
+```mermaid
+flowchart TD
+    SRC[(Source or release)] --> METHOD{"Installation method"}
+
+    METHOD -->|Development| DEV["Meson build"]
+    METHOD -->|Source install| MESON["Meson install"]
+    METHOD -->|Package| DEB[/Debian package/]
+
+    DEV --> ENV(["Development environment"])
+    MESON --> SYSTEM(["System GStreamer"])
+    DEB --> SYSTEM
+
+    ENV --> PLUGIN["gstklvplugin.so"]
+    SYSTEM --> PLUGIN
+
+    REG[(stanag4609_tags.ini)] --> PLUGIN
+
+    PLUGIN --> VERIFY{{"gst-inspect"}}
+    VERIFY --> FUNC{{"ST 0601 round trip"}}
+    FUNC --> READY(["Ready to use"])
+
+    classDef source fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef decision fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef build fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef package fill:#6D4C41,stroke:#BCAAA4,color:#FFFFFF,stroke-width:2px;
+    classDef runtime fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef registry fill:#37474F,stroke:#90A4AE,color:#FFFFFF,stroke-width:2px;
+    classDef test fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef success fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class SRC source;
+    class METHOD decision;
+    class DEV,MESON build;
+    class DEB package;
+    class ENV,SYSTEM,PLUGIN runtime;
+    class REG registry;
+    class VERIFY,FUNC test;
+    class READY success;
+```
+
+---
+
+# 47. Next steps
+
+Once installation has been verified:
+
+➡️ **[[Quick Start]]**
+
+Run the first working JSON → KLV → JSON workflow.
+
+➡️ **[[Pipeline Architecture]]**
+
+Understand how all four plugin elements fit together.
+
+➡️ **[[klvmetaenc]]**
+
+Encode application JSON into ST 0601 KLV.
+
+➡️ **[[klvmetadec]]**
+
+Decode ST 0601 KLV into application JSON.
+
+➡️ **[[klvframeinject]]**
+
+Generate KLV synchronized with encoded video Access Units.
+
+➡️ **[[tspmtrewrite]]**
+
+Understand MPEG-TS KLV signalling.
+
+➡️ **[[SRT Streaming]]**
+
+Build a complete live SRT workflow.
+
+➡️ **[[UDP Streaming]]**
+
+Build a complete UDP workflow.
+
+➡️ **[[MPEG-TS Recording]]**
+
+Record and replay video + KLV transport streams.
+
+➡️ **[[Troubleshooting]]**
+
+Diagnose plugin discovery, pipeline, metadata and transport problems.
