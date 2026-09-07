@@ -1,93 +1,171 @@
-<html><head></head><body><h1>Understanding KLV</h1><p>KLV stands for <strong>Key-Length-Value</strong>.</p><p>It is a binary data-encoding model standardized by <strong>SMPTE ST 336</strong> and widely used in professional Motion Imagery systems to carry metadata together with video.</p><p>In <code inline="">gstklvplugin</code>, KLV is primarily used to represent <strong>MISB ST 0601.8 UAS Datalink Local Set metadata</strong>.</p><p>This page explains how KLV works, how an ST 0601 packet is structured, and how that representation maps to the elements provided by <code inline="">gstklvplugin</code>.</p><hr><h2>1. The basic idea</h2><p>Every KLV item consists of three parts:</p><pre><code class="language-text">+----------------------+----------------------+----------------------+
-|         Key          |        Length        |        Value         |
+# Understanding KLV
+
+KLV means **Key-Length-Value**.
+
+For this project:
+
+```text
+SMPTE ST 336   → how KLV is encoded
+MISB ST 0601.8 → what the UAS metadata means
+```
+
+## Outer packet
+
+```text
 +----------------------+----------------------+----------------------+
-</code></pre><p>where:</p><ul><li><p><strong>Key</strong> identifies what the data represents;</p></li><li><p><strong>Length</strong> specifies the size of the Value;</p></li><li><p><strong>Value</strong> contains the actual encoded data.</p></li></ul><p>Conceptually:</p><pre><code class="language-text">KLV = Key + Length + Value
-</code></pre><p>For example:</p><pre><code class="language-text">Key
- ↓
-"What kind of metadata is this?"
+| Key                  | Length               | Value                |
++----------------------+----------------------+----------------------+
+| 16-byte SMPTE UL     | BER                  | ST 0601 Local Set    |
++----------------------+----------------------+----------------------+
+```
 
-Length
- ↓
-"How many bytes follow?"
+ST 0601.8 UAS Local Set key:
 
-Value
- ↓
-"The actual metadata"
-</code></pre><p>The important idea is that KLV defines the <strong>binary structure</strong>, while another standard defines the <strong>meaning of the data</strong>.</p><p>For <code inline="">gstklvplugin</code>:</p><pre><code class="language-text">SMPTE ST 336
-      │
-      └── defines how KLV is encoded
+```text
+06 0E 2B 34 02 0B 01 01 0E 01 03 01 01 00 00 00
+```
 
-MISB ST 0601.8
-      │
-      └── defines what the metadata means
-</code></pre><hr><h1>2. KLV is independent of transport</h1><p>KLV itself does not define whether metadata is transported using:</p><ul><li><p>MPEG Transport Stream;</p></li><li><p>UDP;</p></li><li><p>SRT;</p></li><li><p>RTP;</p></li><li><p>a file;</p></li><li><p>shared memory;</p></li><li><p>another application protocol.</p></li></ul><p>SMPTE ST 336 defines the byte-level representation independently of the transport mechanism.</p><p>This distinction is important.</p><p>For example:</p><pre><code class="language-text">                  KLV packet
-                      │
-        ┌─────────────┼─────────────┐
-        ▼             ▼             ▼
-     MPEG-TS         RTP          File
-        │
-        ▼
-   SRT / UDP
-</code></pre><p>The same logical KLV metadata can therefore be carried through different transport mechanisms.</p><p><code inline="">gstklvplugin</code> concentrates primarily on KLV used with <strong>GStreamer and MPEG Transport Stream workflows</strong>.</p><hr><h1>3. Universal Labels</h1><p>At the outer level, many KLV structures are identified using a <strong>16-byte SMPTE Universal Label</strong>, commonly abbreviated as <strong>UL</strong>.</p><p>For the MISB ST 0601.8 UAS Datalink Local Set, the Universal Label used by <code inline="">gstklvplugin</code> is:</p><pre><code class="language-text">06 0E 2B 34 02 0B 01 01
-0E 01 03 01 01 00 00 00
-</code></pre><p>or:</p><pre><code class="language-text">06 0E 2B 34 02 0B 01 01 0E 01 03 01 01 00 00 00
-</code></pre><p>This 16-byte key identifies the following Value as a:</p><pre><code class="language-text">MISB ST 0601 UAS Datalink Local Set
-</code></pre><p>A complete packet therefore begins conceptually as:</p><pre><code class="language-text">+---------------------------+
-| 16-byte Universal Label   |
-+---------------------------+
-| BER Length                |
-+---------------------------+
-| Local Set                 |
-|                           |
-| ... metadata items ...    |
-|                           |
-+---------------------------+
-</code></pre><hr><h1>4. What is a Local Set?</h1><p>Using a 16-byte Universal Label for every individual metadata field would add significant overhead.</p><p>A <strong>Local Set</strong> solves this by identifying the complete metadata set once and then using compact integer tag identifiers inside it.</p><p>Instead of:</p><pre><code class="language-text">16-byte key
-length
-value
+## Local Set items
 
-16-byte key
-length
-value
+```text
+BER-OID Tag | BER Length | Value
+```
 
-16-byte key
-length
-value
-</code></pre><p>a Local Set can use:</p><pre><code class="language-text">16-byte Local Set key
-        │
-        ▼
-+-------------------------------+
-| Tag | Length | Value          |
-| Tag | Length | Value          |
-| Tag | Length | Value          |
-| ...                           |
-+-------------------------------+
-</code></pre><p>This is particularly useful for frequently transmitted metadata such as UAV telemetry.</p><hr><h1>5. ST 0601 Local Set structure</h1><p>A simplified MISB ST 0601 packet looks like:</p><pre><code class="language-text">┌───────────────────────────────────────────────┐
-│ UAS Local Set Universal Label                 │
-│ 16 bytes                                      │
-├───────────────────────────────────────────────┤
-│ BER-encoded Local Set length                  │
-├───────────────────────────────────────────────┤
-│ Tag 2  │ Length │ Precision Time Stamp        │
-├────────┼────────┼─────────────────────────────┤
-│ Tag X  │ Length │ Metadata value              │
-├────────┼────────┼─────────────────────────────┤
-│ Tag Y  │ Length │ Metadata value              │
-├────────┼────────┼─────────────────────────────┤
-│ ...                                           │
-├────────┼────────┼─────────────────────────────┤
-│ Tag 1  │   2    │ Checksum                    │
-└───────────────────────────────────────────────┘
-</code></pre><p>The Value portion of the outer KLV packet is therefore itself a collection of smaller:</p><pre><code class="language-text">Tag + Length + Value
-</code></pre><p>structures.</p><hr><h1>6. Tags</h1><p>Inside an ST 0601 Local Set, metadata fields are identified by integer <strong>Tag IDs</strong>.</p><p>Examples include:</p>
-Tag | Metadata item
--- | --
-1 | Checksum
-2 | Precision Time Stamp
-5 | Platform Heading Angle
-13 | Sensor Latitude
-14 | Sensor Longitude
-15 | Sensor True Altitude
-65 | UAS LS Version Number
+Examples:
 
-<hr><h1>25. Next steps</h1><p>Now that the KLV structure is clear, continue with:</p><p>➡️ <strong>[[MISB ST 0601.8]]</strong></p><p>Detailed explanation of the UAS Datalink Local Set implemented by <code inline="">gstklvplugin</code>.</p><p>➡️ <strong>[[ST 0601 Tag Reference]]</strong></p><p>Complete metadata tag reference for the project's ST 0601.8 baseline.</p><p>➡️ <strong>[[Checksums, BER and Universal Labels]]</strong></p><p>Detailed binary encoding rules.</p><p>➡️ <strong>[[Video–Metadata Synchronization]]</strong></p><p>Relationship between ST 0601 timestamps, GStreamer PTS/DTS and video frames.</p><p>➡️ <strong>[[MPEG-TS Metadata Signaling]]</strong></p><p>How KLV is identified and transported inside MPEG Transport Streams.</p><hr><h2>References</h2><p>This page is based on the concepts and requirements defined by:</p><ul><li><p><strong>SMPTE ST 336:2017 — Data Encoding Protocol Using Key-Length-Value</strong></p></li><li><p><strong>MISB ST 0601.8 — UAS Datalink Local Set</strong></p></li><li><p><strong>MISB ST 1402 — KLV Metadata in Motion Imagery</strong></p></li><li><p><strong>GStreamer <code inline="">meta/x-klv</code> / <code inline="">mpegtsmux</code> documentation</strong></p></li></ul><p>For exact normative requirements, the applicable version of the original standard always takes precedence over this explanatory documentation.</p></body></html>
+```text
+2  UNIX Time Stamp
+5  Platform Heading Angle
+13 Sensor Latitude
+14 Sensor Longitude
+65 UAS Datalink LS Version Number
+1  Checksum
+```
+
+All baseline Tags 1–95 fit in one BER-OID byte.
+
+## BER
+
+```text
+7F       → 127
+81 80    → 128
+82 01 00 → 256
+```
+
+Use the minimum representation.
+
+## Numeric mapping
+
+```mermaid
+flowchart LR
+    ENG[/"Engineering value"/] --> MAP["ST 0601 mapping"]
+    MAP --> RAW[("Integer domain")]
+    RAW --> BYTES[/"Big-endian bytes"/]
+    BYTES --> INV["Inverse mapping"]
+    INV --> OUT[/"Engineering value"/]
+
+    classDef input fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef plugin fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef binary fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef output fill:#1B5E20,stroke:#81C784,color:#FFFFFF,stroke-width:2px;
+
+    class ENG input;
+    class MAP,INV plugin;
+    class RAW,BYTES binary;
+    class OUT output;
+```
+
+## Time
+
+Tag 2 is absolute Unix time in microseconds. GStreamer PTS/DTS are nanosecond media-timeline timestamps. They are different domains.
+
+## Opaque bytes
+
+The JSON interface can carry raw binary through `hex:` and `base64:`. This is used for nested/referenced fields where the plugin intentionally does not parse the inner standard.
+
+## Transport independence
+
+KLV itself is not SRT, UDP or MPEG-TS. The main repository workflow places KLV inside MPEG-TS, then transports/stores that TS.
+
+## Related
+
+- [[MISB-ST-0601.8|MISB ST 0601.8]]
+- [[ST-0601-Tag-Reference|ST 0601 Tag Reference]]
+- [[Checksums-BER-and-Universal-Labels|Checksums, BER and Universal Labels]]
+
+
+
+## Why KLV exists
+
+KLV separates **identity**, **size**, and **payload**. That makes binary metadata extensible: a receiver can identify a data structure, know exactly how many bytes belong to it, and skip unknown values without needing a fixed C struct.
+
+For a Local Set such as ST 0601:
+
+```text
+outer 16-byte UL
+outer BER Length
+    Tag
+    BER Length
+    Value
+    Tag
+    BER Length
+    Value
+    ...
+```
+
+## Universal Labels
+
+The `06 0E 2B 34` SMPTE prefix is common to many Universal Labels; it does not uniquely identify ST 0601. The decoder therefore checks all 16 bytes of the UAS Local Set UL.
+
+## BER Length vs BER-OID
+
+They are related BER concepts but serve different fields:
+
+| Encoding | Used for | Example |
+|---|---|---|
+| BER Length | number of Value bytes | `81 80` = 128 bytes |
+| BER-OID | Local Set tag identifier | Tags 1–95 are single-byte in ST 0601.8 |
+
+Do not encode a Local Set tag ID using the BER Length long-form rules.
+
+## Local Set extensibility
+
+When a receiver encounters an unknown tag, a well-formed Length field gives it enough information to skip the item and continue. That is a major reason KLV Local Sets are useful for evolving metadata standards.
+
+## Engineering values vs wire values
+
+Latitude, heading and altitude are examples of values whose JSON representation is human-friendly but whose wire representation is fixed-width integer data. The registry supplies the type/range used for conversion.
+
+For debugging, always distinguish:
+
+```text
+engineering value  ->  encoded integer  ->  big-endian bytes
+```
+
+A wrong engineering range can generate perfectly valid KLV bytes that still represent the wrong real-world value.
+
+## Strings and binary data
+
+The project treats `String` and `bytes` differently:
+
+- `String` is textual metadata, capped by the registry/project rules;
+- `bytes` is opaque binary content and should use `hex:` or `base64:` in JSON.
+
+This avoids accidental UTF-8/ASCII interpretation of nested MISB structures.
+
+## KLV does not define transport timing
+
+KLV itself does not say "show this metadata with video frame N". That association is provided by the surrounding media system, which is why the project copies GStreamer timestamps onto generated KLV buffers before multiplexing.
+
+## References
+
+- [SMPTE ST 336:2017 PDF](https://pub.smpte.org/pub/st336/st0336-2017.pdf)
+- [RFC 6597 — RTP Payload Format for SMPTE 336M Encoded Data](https://www.rfc-editor.org/rfc/rfc6597.html)
+- [src/klv/klv_ber.c](https://github.com/mkassimi98/gstklvplugin/tree/main/src/klv/klv_ber.c)
+- [src/klv/klv_ul.c](https://github.com/mkassimi98/gstklvplugin/tree/main/src/klv/klv_ul.c)
+- [src/klv/klv_scaling.c](https://github.com/mkassimi98/gstklvplugin/tree/main/src/klv/klv_scaling.c)
+- [doc/standards.md](https://github.com/mkassimi98/gstklvplugin/tree/main/doc/standards.md)
+
+---
+
+For the complete standards and upstream bibliography, see [[References-and-Source-Material|References and Source Material]].

@@ -1,134 +1,167 @@
-<html><head></head><body><h1>MISB ST 0601.8</h1><p><code inline="">gstklvplugin</code> uses <strong>MISB ST 0601.8 — UAS Datalink Local Set</strong> as its metadata baseline.</p><p>MISB ST 0601 defines a compact KLV Local Set intended primarily for carrying metadata associated with UAS Motion Imagery, including platform state, sensor geometry, geographic coordinates, target information, timing and references to other MISB metadata sets.</p><p>The current <code inline="">gstklvplugin</code> registry follows the <strong>ST 0601.8 allocation from Tag 1 through Tag 95</strong>.</p><blockquote><p>[!IMPORTANT]<br>The project intentionally targets <strong>MISB ST 0601.8</strong>.</p><p>Support for ST 0601.8 must not be interpreted as support for every later revision of MISB ST 0601.</p></blockquote><hr><h2>1. What ST 0601 defines</h2><p>SMPTE ST 336 defines the general:</p><pre><code class="language-text">Key + Length + Value
-</code></pre><p>binary encoding model.</p><p>MISB ST 0601 defines what the Value of the <strong>UAS Datalink Local Set</strong> means.</p><p>The relationship is:</p><pre><code class="language-text">SMPTE ST 336
-      │
-      └── KLV binary encoding
-              │
-              ▼
-        MISB ST 0601.8
-              │
-              └── UAS metadata semantics
-</code></pre><p>An ST 0601 packet therefore consists of:</p><pre><code class="language-text">┌──────────────────────────────────────────────┐
-│ UAS Datalink Local Set Universal Label       │
-│ 16 bytes                                     │
-├──────────────────────────────────────────────┤
-│ BER-encoded Local Set length                 │
-├──────────────────────────────────────────────┤
-│ Tag 2  │ Length │ UNIX Time Stamp            │
-├────────┼────────┼────────────────────────────┤
-│ Tag X  │ Length │ Metadata                   │
-├────────┼────────┼────────────────────────────┤
-│ Tag Y  │ Length │ Metadata                   │
-├────────┼────────┼────────────────────────────┤
-│ ...                                          │
-├────────┼────────┼────────────────────────────┤
-│ Tag 65 │ Length │ UAS LS Version Number      │
-├────────┼────────┼────────────────────────────┤
-│ Tag 1  │   2    │ Checksum                   │
-└──────────────────────────────────────────────┘
-</code></pre><hr><h1>2. UAS Datalink Local Set Universal Label</h1><p>MISB ST 0601.8 defines the UAS Datalink Local Set Universal Label as:</p><pre><code class="language-text">06 0E 2B 34 02 0B 01 01
+# MISB ST 0601.8
+
+`gstklvplugin v1.0.2` explicitly targets **MISB ST 0601.8 — UAS Datalink Local Set, 23 October 2014**.
+
+> [!IMPORTANT]
+> Later ST 0601 revisions exist. This page describes the project's explicit ST 0601.8 baseline.
+
+## Universal Label
+
+```text
+06 0E 2B 34 02 0B 01 01
 0E 01 03 01 01 00 00 00
-</code></pre><p>or:</p><pre><code class="language-text">06 0E 2B 34 02 0B 01 01 0E 01 03 01 01 00 00 00
-</code></pre><p><code inline="">gstklvplugin</code> uses this complete 16-byte Universal Label.</p><p>The current implementation validates the complete key rather than relying on only a prefix or partial match.</p><p>Historical or experimental UAS Local Set keys are not used.</p><hr><h1>3. Mandatory Local Set structure</h1><p>ST 0601.8 defines several packet-level requirements that are especially important when generating UAS metadata.</p><h2>3.1 Tag 2 must be first</h2><p>Every UAS Datalink Local Set must begin with:</p><pre><code class="language-text">Tag 2 — UNIX Time Stamp
-</code></pre><p>Conceptually:</p><pre><code class="language-text">Local Set
-│
-├── Tag 2   ← first metadata item
-├── Tag ...
-├── Tag ...
-├── Tag 65
-└── Tag 1   ← last
-</code></pre><p>Tag 2 represents the time of birth of the metadata contained in that Local Set.</p><hr><h2>3.2 Tag 1 must be last</h2><p>Every UAS Datalink Local Set must terminate with:</p><pre><code class="language-text">Tag 1 — Checksum
-</code></pre><p>The checksum is used to detect corrupted metadata.</p><p><code inline="">gstklvplugin</code> treats Tag 1 specially: applications do not need to provide the final checksum as an ordinary metadata value when using the encoder path because it is generated from the encoded packet.</p><hr><h2>3.3 Tag 65 identifies the ST 0601 version</h2><p>ST 0601.8 defines:</p><pre><code class="language-text">Tag 65 — UAS LS Version Number
-</code></pre><p>as a one-byte unsigned value identifying the revision of ST 0601 used to generate the metadata.</p><p>For the baseline implemented by this project:</p><pre><code class="language-text">Tag 65 = 8
-</code></pre><p>corresponds to:</p><pre><code class="language-text">MISB ST 0601.8
-</code></pre><p>The normative requirements in ST 0601.8 state that Tag 65 shall be present in each UAS Datalink Local Set.</p><blockquote><p>[!NOTE]<br>ST 0601.8 contains an internal editorial inconsistency regarding Tag 65.</p><p>The normative requirements in Section 6.2 state that every Local Set shall contain Tag 65, while explanatory text later in the Tag 65 section states that it does not need to be present in every packet.</p><p><code inline="">gstklvplugin</code> documentation treats the explicit Section 6.2 requirement as the normative rule.</p></blockquote><hr><h1>4. UNIX Time Stamp — Tag 2</h1><p>Tag 2 is defined as:</p><pre><code class="language-text">UNIX Time Stamp
-</code></pre><p>with:</p><pre><code class="language-text">Type:       uint64
-Length:     8 bytes
-Units:      microseconds
-Epoch:      1970-01-01 00:00:00 UTC
-Resolution: 1 microsecond
-</code></pre><p>Conceptually:</p><pre><code class="language-text">UTC timestamp
-      │
-      ▼
-microseconds since Unix epoch
-      │
-      ▼
-unsigned 64-bit integer
-      │
-      ▼
-8-byte big-endian value
-</code></pre><p>For example, applications using the JSON interface should represent Tag 2 as an integer:</p><pre><code class="language-json">{
-  "2": 1770260492651783
+```
+
+## Packet model
+
+```mermaid
+flowchart TD
+    UL["16-byte UAS Local Set UL"] --> LEN["BER Local Set Length"]
+    LEN --> T2["Tag 2 — UNIX Time Stamp"]
+    T2 --> META["Other metadata"]
+    META --> T65["Tag 65 — UAS LS Version"]
+    T65 --> T1["Tag 1 — Checksum"]
+
+    classDef key fill:#0D47A1,stroke:#64B5F6,color:#FFFFFF,stroke-width:2px;
+    classDef length fill:#8D6E00,stroke:#FFD54F,color:#FFFFFF,stroke-width:2px;
+    classDef required fill:#4527A0,stroke:#B39DDB,color:#FFFFFF,stroke-width:2px;
+    classDef metadata fill:#00695C,stroke:#80CBC4,color:#FFFFFF,stroke-width:2px;
+    classDef checksum fill:#B71C1C,stroke:#EF9A9A,color:#FFFFFF,stroke-width:2px;
+
+    class UL key;
+    class LEN length;
+    class T2,T65 required;
+    class META metadata;
+    class T1 checksum;
+```
+
+### Tag 2
+
+`uint64`, 8 bytes, microseconds since Unix epoch.
+
+### Tag 65
+
+`8` identifies the ST 0601.8 baseline. Strict generation should include the version tag according to the normative packet-level requirement.
+
+### Tag 1
+
+Final Local Set item; 16-bit BCC checksum.
+
+## v1.0.2 registry corrections
+
+- Tag 12 → Image Coordinate System, String
+- Tag 20 → unsigned 0..360 Sensor Relative Roll
+- Tags 43/44 → Target Track Gate Width/Height
+- Tags 79/80 → Sensor North/East Velocity, ±327
+- Tag 81 → Image Horizon Pixel Pack
+- Tags 82–89 → Full Corner coordinates
+- Tags 90–93 → Full attitude fields
+- Tag 94 → MIIS Core Identifier
+- Tag 95 → SAR Motion Imagery Metadata
+
+The previous `klvframeinject` ceiling above Tag 93 was removed.
+
+## Opaque payloads
+
+| Tag | Name | Current handling |
+|---:|---|---|
+| 48 | Security Local Set | bytes |
+| 66 | Target Location Covariance Matrix | bytes |
+| 73 | RVT Local Data Set | bytes |
+| 74 | VMTI Local Data Set | bytes |
+| 81 | Image Horizon Pixel Pack | bytes |
+| 94 | MIIS Core Identifier | bytes |
+| 95 | SAR Motion Imagery Metadata | bytes |
+
+The inner referenced formats are not semantically validated.
+
+## Tag 93 ambiguity
+
+The standard's section contains an internal ±180 summary vs ±90 formula inconsistency. The project uses **±90**.
+
+## JSON
+
+```json
+{
+  "2": 1770260492651783,
+  "5": 34.5,
+  "13": 40.63919,
+  "14": -73.92060,
+  "15": 486.7,
+  "65": 8
 }
-</code></pre><p>rather than using seconds or floating-point Unix time.</p><hr><h2>4.1 ST 0601 time vs. GStreamer time</h2><p>The ST 0601 timestamp and GStreamer timestamps solve different problems.</p><pre><code class="language-text">ST 0601 Tag 2
-      │
-      └── absolute UTC metadata time
+```
 
-GstBuffer PTS / DTS
-      │
-      └── position on the media pipeline timeline
-</code></pre><p>A KLV buffer may therefore contain:</p><pre><code class="language-text">Tag 2 = absolute UTC time
-</code></pre><p>while simultaneously carrying:</p><pre><code class="language-text">GstBuffer PTS = media presentation time
-</code></pre><p><code inline="">gstklvplugin</code> uses GStreamer timestamps to associate metadata with video while preserving ST 0601 timestamps inside the KLV payload.</p><p>See:</p><p>➡️ <strong>[[Video–Metadata Synchronization]]</strong></p><hr><h1>5. Tag and Length encoding</h1><p>ST 0601.8 uses two related but distinct encodings.</p><h2>Tag identifiers</h2><p>Local Set tag identifiers use:</p><pre><code class="language-text">BER-OID
-</code></pre><p>using the minimum number of bytes necessary.</p><p>For the current ST 0601.8 allocation, Tags 1–95 all fit into a single byte.</p><p>Examples:</p><pre><code class="language-text">Tag 2  → 02
-Tag 13 → 0D
-Tag 65 → 41
-Tag 81 → 51
-Tag 95 → 5F
-</code></pre><hr><h2>Length fields</h2><p>Item lengths use:</p><pre><code class="language-text">BER Short Form
-</code></pre><p>or:</p><pre><code class="language-text">BER Long Form
-</code></pre><p>again using the minimum valid representation.</p><p>Examples:</p><pre><code class="language-text">05
-</code></pre><p>means:</p><pre><code class="language-text">5 bytes
-</code></pre><p>while:</p><pre><code class="language-text">81 80
-</code></pre><p>means:</p><pre><code class="language-text">128 bytes
-</code></pre><p>See:</p><p>➡️ <strong>[[Checksums, BER and Universal Labels]]</strong></p><hr><h1>6. Byte ordering</h1><p>ST 0601 metadata uses <strong>big-endian byte order</strong>.</p><p>For a multi-byte integer:</p><pre><code class="language-text">0x12345678
-</code></pre><p>the transmitted representation is:</p><pre><code class="language-text">12 34 56 78
-</code></pre><p>with the most significant byte first.</p><p>This applies to the numeric binary representation used inside KLV Values.</p><hr><h1>7. Metadata types</h1><p>The ST 0601.8 registry used by <code inline="">gstklvplugin</code> contains several categories of metadata.</p>
-Category | Examples
--- | --
-Unsigned integers | Heading, speed, altitude
-Signed integers | Latitude, longitude, attitude
-Strings | Mission ID, platform designation
-64-bit timestamps | Tags 2 and 72
-Enumerations / flags | Operational and status information
-Scaled values | Coordinates, angles, pressure, distances
-Raw binary data | Referenced or nested structures
-Nested Local Sets | Security, RVT, VMTI, SAR metadata
+## Producer responsibilities
 
-<hr><h1>24. ST 0601.8 is a baseline, not a ceiling</h1><p>The ST 0601 family has continued to evolve after revision 8.</p><p>Later versions can add:</p><pre><code class="language-text">new tags
-new Local Sets
-new Pack structures
-new interpretation rules
-new replacement representations
-</code></pre><p>For this reason, the project explicitly identifies its metadata version instead of describing itself generically as supporting every version of ST 0601.</p><p>Current baseline:</p><pre><code class="language-text">gstklvplugin v1.0.2
-        │
-        ▼
-MISB ST 0601.8
-        │
-        ▼
-Tags 1–95
-</code></pre><p>Future support for later ST 0601 revisions should be introduced explicitly and accompanied by corresponding registry, implementation, test and documentation updates.</p><hr><h1>25. Relationship with the rest of gstklvplugin</h1><p>ST 0601 is only the metadata-semantic layer.</p><p>The complete project architecture is:</p><pre><code class="language-text">Application metadata
-        │
-        ▼
-  MISB ST 0601.8
-        │
-        ▼
-  SMPTE ST 336 KLV
-        │
-        ▼
-   GStreamer buffer
-        │
-        ▼
-video/KLV synchronization
-        │
-        ▼
-     MPEG-TS
-        │
-        ▼
-MISB ST 1402-oriented signalling
-        │
-        ▼
- SRT / UDP / File
-</code></pre><p>Therefore:</p><pre><code class="language-text">ST 0601
-</code></pre><p>answers:</p><blockquote><p>What does this metadata mean?</p></blockquote><p>while:</p><pre><code class="language-text">ST 336
-</code></pre><p>answers:</p><blockquote><p>How is the KLV binary data encoded?</p></blockquote><p>and:</p><pre><code class="language-text">ST 1402 / MPEG-TS
-</code></pre><p>addresses:</p><blockquote><p>How is metadata identified and transported together with Motion Imagery?</p></blockquote><hr><h1>26. Next steps</h1><p>For the complete registry:</p><p>➡️ <strong>[[ST 0601 Tag Reference]]</strong></p><p>For binary encoding details:</p><p>➡️ <strong>[[Checksums, BER and Universal Labels]]</strong></p><p>For synchronization:</p><p>➡️ <strong>[[Video–Metadata Synchronization]]</strong></p><p>For MPEG Transport Stream carriage:</p><p>➡️ <strong>[[MPEG-TS Metadata Signaling]]</strong></p><p>For the broader standards relationship:</p><p>➡️ <strong>[[Standards and Compliance]]</strong></p><hr><h2>References</h2><p>This page is based primarily on:</p><ul><li><p><strong>MISB ST 0601.8 — UAS Datalink Local Set, 23 October 2014</strong></p></li><li><p><strong>SMPTE ST 336 — Data Encoding Protocol Using Key-Length-Value</strong></p></li><li><p>the <code inline="">gstklvplugin</code> v1.0.2 tag registry;</p></li><li><p>the current <code inline="">gstklvplugin</code> implementation and test suite.</p></li></ul><p>The original applicable standard remains authoritative whenever this explanatory documentation and the normative specification differ.</p></body></html>
+For strict packet construction:
+
+- `klvmetaenc` caller must order Tag 2 first;
+- Tag 65 must be supplied where required;
+- production injector code should set Tag 2 explicitly rather than use the second-based fallback;
+- current injector checksum limitation is documented separately.
+
+## What ST 0601 contributes on top of ST 336
+
+SMPTE ST 336 defines the KLV mechanism. ST 0601 adds the UAS-specific data dictionary, field encodings, UAS Local Set key, packet rules and interpretation of each tag.
+
+Think of the relationship as:
+
+```text
+ST 336  -> container grammar
+ST 0601 -> UAS metadata vocabulary + rules
+```
+
+## Practical tag families
+
+The 1–95 baseline can be grouped conceptually:
+
+| Family | Examples |
+|---|---|
+| packet/time/version | 1, 2, 65, 72 |
+| platform identity/state | 3–10, 50–52, 56–61, 64 |
+| sensor identity/state | 11–20, 35–39, 49, 53–55, 63, 75, 79, 80 |
+| geometry / frame center | 21–33, 57, 78, 82–89 |
+| target data | 40–46, 66 |
+| alternate platform | 67–71, 76 |
+| nested/referenced metadata | 48, 73, 74, 81, 94, 95 |
+
+This grouping is for navigation; the normative tag meanings come from ST 0601.8.
+
+## Packet-order responsibilities
+
+ST 0601 packet-level rules matter independently of whether each individual tag is correctly encoded. A packet can contain semantically valid tag values and still be non-conformant because of ordering/version/checksum behaviour.
+
+In this repository:
+
+- `klvframeinject` sorts ordinary tags by numeric ID and appends checksum last;
+- `klvmetaenc` preserves JSON order and appends checksum last;
+- strict applications should therefore supply Tag 2 first to `klvmetaenc`;
+- strict ST 0601.8 applications should include Tag 65 (`8`) explicitly.
+
+## Invalid/out-of-range semantics
+
+Some MISB fields reserve raw codes for "out of range", "unknown", or other special states. The project's current registry is intentionally simplified around physical ranges and fixed types; do not assume that every possible reserved wire value has a dedicated high-level JSON sentinel.
+
+If an application needs exact handling of a reserved code, compare the specific tag section in the ST 0601.8 PDF with the current registry implementation and add a test before deployment.
+
+## Nested metadata policy
+
+The opaque-byte policy is deliberately conservative. Carrying a valid ST 1204 or ST 1206 payload is supported as binary transport, but the plugin does not validate the inner structure. That means "Tag 95 supported" means **Tag 95 can be carried**, not "ST 1206 implemented".
+
+## Version evolution
+
+The project should not merge tags from newer ST 0601 revisions into the ST 0601.8 registry without changing the declared baseline. Doing so would make captured streams difficult to reason about and could mislabel later semantics as 0601.8.
+
+## References
+
+- [MISB ST 0601.8 public PDF copy](https://upload.wikimedia.org/wikipedia/commons/1/19/MISB_Standard_0601.pdf)
+- [NGA MISB standards context](https://gwg.nga.mil/gwg/focus-groups/Motion_Imagery_Standards_Board_%28MISB%29.html)
+- [data/stanag4609_tags.ini](https://github.com/mkassimi98/gstklvplugin/tree/main/data/stanag4609_tags.ini)
+- [doc/klv_tags.md](https://github.com/mkassimi98/gstklvplugin/tree/main/doc/klv_tags.md)
+- [doc/95_tags.md](https://github.com/mkassimi98/gstklvplugin/tree/main/doc/95_tags.md)
+- [CHANGELOG.md](https://github.com/mkassimi98/gstklvplugin/blob/main/CHANGELOG.md)
+
+---
+
+For the complete standards and upstream bibliography, see [[References-and-Source-Material|References and Source Material]].
